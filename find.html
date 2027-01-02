@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>ChobiSync — Find My Photos</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1f0a0d 0%, #09090b 52%);
+      color: #faf9f9;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      padding: 16px 14px 56px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .brand-title { font-size: 1.1rem; font-weight: 800; color: #e53935; letter-spacing: 0.2px; }
+    .event-name { font-size: 1.38rem; font-weight: 700; color: #fff; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
+    .meta {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      color: #d4ced2;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .card {
+      background: rgba(18,18,22,0.92);
+      border: 1px solid rgba(229,57,53,0.28);
+      border-radius: 20px;
+      padding: 18px;
+      margin-bottom: 14px;
+      box-shadow: 0 18px 42px rgba(0,0,0,0.48);
+    }
+    .card h2 { font-size: 1.08rem; font-weight: 700; margin-bottom: 6px; }
+    .sub { font-size: 0.87rem; color: #a9a2a6; line-height: 1.48; margin-bottom: 14px; }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 520px) { .actions { grid-template-columns: 1fr; } }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border-radius: 14px;
+      padding: 14px 16px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.07);
+      color: #fff;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+      text-align: center;
+      user-select: none;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, #e53935 0%, #c62828 100%);
+      border-color: #ef5350;
+      box-shadow: 0 8px 24px rgba(229,57,53,0.34);
+    }
+    .btn-primary:hover { background: linear-gradient(135deg, #ef5350 0%, #d32f2f 100%); }
+    .btn-secondary:hover { border-color: #e53935; background: rgba(229,57,53,0.12); }
+    .btn-sm { padding: 8px 12px; font-size: 0.8rem; border-radius: 10px; }
+    input[type="file"] { display: none; }
+    input[type="text"], input[type="url"] {
+      width: 100%;
+      padding: 12px 13px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: #0d0d11;
+      color: #fff;
+      font-size: 0.9rem;
+      margin-top: 6px;
+      margin-bottom: 12px;
+    }
+    input[type="text"]:focus, input[type="url"]:focus { outline: none; border-color: #e53935; }
+    label.field-label { display: block; font-size: 0.8rem; color: #c7c0c4; font-weight: 600; }
+    .privacy { font-size: 0.76rem; color: #8f898d; margin-top: 12px; line-height: 1.42; }
+    .cam-wrap {
+      display: none;
+      margin-top: 14px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid rgba(229,57,53,0.5);
+      position: relative;
+    }
+    .cam-wrap.open { display: block; }
+    .cam-wrap video {
+      width: 100%;
+      max-height: 360px;
+      object-fit: cover;
+      transform: scaleX(-1);
+      display: block;
+    }
+    .cam-controls {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px;
+      background: rgba(9,9,11,0.9);
+    }
+    .gallery-card {
+      background: rgba(18,18,22,0.85);
+      border: 1px solid rgba(255,255,255,0.11);
+      border-radius: 20px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .gallery-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .gallery-actions .btn { flex: 1 1 200px; padding: 12px 14px; font-size: 0.9rem; }
+    .status-box {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .status-box.show { display: block; }
+    .status-box.error { border-color: rgba(229,57,53,0.6); background: rgba(229,57,53,0.12); }
+    .selfie-row { display: flex; align-items: center; gap: 12px; }
+    .selfie-thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid #e53935;
+      flex-shrink: 0;
+      background: #111;
+    }
+    .status-text { font-size: 0.92rem; font-weight: 600; color: #fff; }
+    .status-sub { font-size: 0.78rem; color: #b5aeb2; margin-top: 2px; line-height: 1.35; }
+    .bar {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.1);
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .bar > div {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #e53935, #ff7043);
+      transition: width 0.2s ease;
+    }
+    .slider-row {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      font-size: 0.78rem;
+      color: #bdb6ba;
+    }
+    .slider-row.show { display: flex; }
+    .slider-row input[type="range"] { flex: 1; accent-color: #e53935; }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 18px 0 10px;
+    }
+    .section-head h3 { font-size: 1.05rem; font-weight: 700; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 12px;
+    }
+    .photo-card {
+      background: #141418;
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .photo-img-wrap { position: relative; aspect-ratio: 4 / 3; background: #0c0c0f; cursor: pointer; }
+    .photo-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .match-pill {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(229,57,53,0.92);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .photo-foot {
+      padding: 8px 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .photo-name {
+      font-size: 0.72rem;
+      color: #b7b0b4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dl-btn {
+      background: #e53935;
+      color: #fff;
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-decoration: none;
+      flex-shrink: 0;
+    }
+    .empty-msg {
+      text-align: center;
+      color: #9e989c;
+      padding: 28px 16px;
+      background: rgba(255,255,255,0.03);
+      border-radius: 14px;
+      border: 1px dashed rgba(255,255,255,0.12);
+      font-size: 0.88rem;
+      grid-column: 1 / -1;
+    }
+    .setup-box { border-color: rgba(255,193,7,0.35); }
+    .setup-box code { background: rgba(255,255,255,0.09); padding: 2px 5px; border-radius: 6px; font-size: 0.82rem; }
+    .footnote {
+      margin-top: 24px;
+      text-align: center;
+      font-size: 0.74rem;
+      color: #7f797d;
+      line-height: 1.48;
+    }
+    .footnote a { color: #e53935; text-decoration: none; }
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.95);
+      z-index: 100;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 100%; max-height: 76vh; border-radius: 12px; object-fit: contain; }
+    .lb-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .lb-close {
+      position: fixed;
+      top: 14px;
+      right: 16px;
+      background: rgba(255,255,255,0.14);
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      width: 40px;
+      height: 40px;
+      font-size: 1.35rem;
+      cursor: pointer;
+    }
+    .share-link {
+      margin-top: 10px;
+      word-break: break-all;
+      font-size: 0.78rem;
+      color: #2dd4a0;
+      background: #0d0d11;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(45,212,160,0.28);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="brand-title">ChobiSync</div>
+        <div class="event-name" id="eventName">Event Selfie Search</div>
+      </div>
+      <div class="meta" id="photoCount">Works on 4G / 5G</div>
+    </header>
+
+    <!-- Shown only when no folder/bridge URL parameter is provided yet -->
+    <div id="setupCard" class="card setup-box" style="display:none;">
+      <h2>Event Link Setup (Photographer)</h2>
+      <p class="sub">
+        Paste your <strong>public Google Drive Event Folder link</strong> and your free <strong>Google Apps Script Bridge URL</strong> to create a shareable 4G/5G guest link.
+      </p>
+      <label class="field-label" for="setupFolder">Google Drive Event Folder URL or ID</label>
+      <input id="setupFolder" type="text" placeholder="https://drive.google.com/drive/folders/1AbC..." />
+      <label class="field-label" for="setupBridge">Google Apps Script Bridge URL</label>
+      <input id="setupBridge" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+      <label class="field-label" for="setupEvent">Event Title (optional)</label>
+      <input id="setupEvent" type="text" placeholder="e.g., Nabila &amp; Tanvir Wedding" />
+      <button class="btn btn-primary" style="width:100%;" onclick="applySetup()">Open Guest Selfie Search</button>
+      <div id="generatedLink" class="share-link" style="display:none;"></div>
+    </div>
+
+    <div id="searchCard" class="card">
+      <h2>Find Your Photos Instantly</h2>
+      <p class="sub">Take a quick selfie or upload a photo of yourself. Works right on your mobile data—no app or Wi-Fi hotspot needed.</p>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" onclick="openSelfieCamera()">Take Instant Selfie</button>
+        <input id="selfieInput" type="file" accept="image/*" capture="user" />
+
+        <label class="btn btn-secondary" for="uploadInput">Upload a Photo</label>
+        <input id="uploadInput" type="file" accept="image/*" />
+      </div>
+
+      <div id="camWrap" class="cam-wrap">
+        <video id="camVideo" playsinline autoplay muted></video>
+        <div class="cam-controls">
+          <button class="btn btn-primary btn-sm" type="button" onclick="snapFromCamera()">Capture Selfie</button>
+          <button class="btn btn-sm" type="button" onclick="closeCamera()">Cancel</button>
+        </div>
+      </div>
+
+      <div id="statusBox" class="status-box">
+        <div class="selfie-row">
+          <img id="selfiePreview" class="selfie-thumb" alt="Your selfie" style="display:none" />
+          <div style="flex:1; min-width:0;">
+            <div id="statusText" class="status-text">Ready</div>
+            <div id="statusSub" class="status-sub"></div>
+          </div>
+          <button id="clearBtn" class="btn btn-sm" style="display:none" onclick="clearSelfie()">Clear</button>
+        </div>
+        <div class="bar" id="progressWrap" style="display:none"><div id="progressFill"></div></div>
+      </div>
+
+      <div id="sliderRow" class="slider-row">
+        <span>Strict</span>
+        <input id="thresholdSlider" type="range" min="0.46" max="0.66" step="0.02" value="0.58" oninput="updateMatches()" />
+        <span>Broad</span>
+        <span id="thresholdVal" style="min-width:34px;text-align:right;">0.58</span>
+      </div>
+
+      <p class="privacy">Private by design: your selfie is analyzed strictly in your phone's browser and is never uploaded or stored anywhere.</p>
+    </div>
+
+    <div class="gallery-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <strong style="font-size:0.95rem;">Open Whole Event Gallery</strong>
+        <span style="font-size:0.75rem;color:#9d969a;" id="galleryHint">Full Drive album or quick grid</span>
+      </div>
+      <div class="gallery-actions">
+        <a id="driveBtn" class="btn btn-secondary" target="_blank" rel="noopener" style="display:none;">Open Google Drive Folder</a>
+        <button id="allBtn" class="btn btn-secondary" onclick="toggleAllPhotos()">Browse All Event Photos</button>
+      </div>
+    </div>
+
+    <div id="matchesSection" style="display:none;">
+      <div class="section-head">
+        <h3 id="matchesTitle">Your Matched Photos</h3>
+        <button class="btn btn-sm" onclick="rescanSelfie()">Scan New Shots</button>
+      </div>
+      <div id="matchesGrid" class="grid"></div>
+    </div>
+
+    <div id="allSection" style="display:none;">
+      <div class="section-head">
+        <h3 id="allTitle">All Event Photos</h3>
+        <button class="btn btn-sm" onclick="loadEventPhotos(true)">Refresh</button>
+      </div>
+      <div id="allGrid" class="grid"></div>
+    </div>
+
+    <p class="footnote">
+      Powered by <a href="index.html">ChobiSync</a> • Photos download at full quality directly from Google Drive.<br />
+      <a href="privacy.html">Privacy Policy</a>
+    </p>
+  </div>
+
+  <div id="lightbox" class="lightbox" onclick="if(event.target===this) closeLb()">
+    <button class="lb-close" onclick="closeLb()" aria-label="Close">×</button>
+    <img id="lbImg" src="" alt="Preview" />
+    <div class="lb-bar">
+      <button class="btn btn-sm" onclick="stepLb(-1)">Prev</button>
+      <a id="lbDownload" class="btn btn-primary btn-sm" target="_blank" rel="noopener">Download Full Photo</a>
+      <button class="btn btn-sm" onclick="stepLb(1)">Next</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+  <script>
+    // Optional: paste your default Google Apps Script Bridge URL here once deployed so you only need ?folder=... in links!
+    const DEFAULT_BRIDGE_URL = '';
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/';
+
+    const params = new URLSearchParams(window.location.search);
+    const el = (id) => document.getElementById(id);
+
+    let folderId = extractFolderId(params.get('folder') || '');
+    let bridgeUrl = (params.get('bridge') || DEFAULT_BRIDGE_URL || localStorage.getItem('chobisync_bridge') || '').trim();
+    let customEventName = (params.get('event') || '').trim();
+
+    let modelsLoaded = false;
+    let eventPhotos = [];
+    let faceMap = {}; // photoId -> Array<Float32Array>
+    let selfieDescriptor = null;
+    let activeList = [];
+    let lbIndex = 0;
+    let showAll = false;
+    let isBusy = false;
+    let camStream = null;
+
+    function extractFolderId(raw) {
+      raw = (raw || '').trim();
+      const m = raw.match(/folders\/([a-zA-Z0-9_-]{10,})/);
+      if (m) return m[1];
+      const m2 = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+      if (m2) return m2[1];
+      return raw.replace(/[^a-zA-Z0-9_-]/g, '');
+    }
+
+    function cacheKey() {
+      return 'chobisync_faces_v1_' + folderId;
+    }
+
+    function loadFaceCache() {
+      try {
+        const raw = localStorage.getItem(cacheKey());
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        Object.keys(parsed).forEach((id) => {
+          faceMap[id] = (parsed[id] || []).map((a) => new Float32Array(a));
+        });
+      } catch (e) {}
+    }
+
+    function saveFaceCache() {
+      try {
+        const out = {};
+        Object.keys(faceMap).forEach((id) => {
+          out[id] = (faceMap[id] || []).map((f) => Array.from(f).map((n) => Math.round(n * 10000) / 10000));
+        });
+        localStorage.setItem(cacheKey(), JSON.stringify(out));
+      } catch (e) {}
+    }
+
+    function applySetup() {
+      const f = extractFolderId(el('setupFolder').value);
+      const b = el('setupBridge').value.trim();
+      const ev = el('setupEvent').value.trim();
+      if (!f || !b) {
+        alert('Please enter both the Google Drive Event Folder link/ID and the Apps Script Bridge URL.');
+        return;
+      }
+      localStorage.setItem('chobisync_bridge', b);
+      const u = new URL(window.location.href);
+      u.search = '';
+      u.searchParams.set('folder', f);
+      u.searchParams.set('bridge', b);
+      if (ev) u.searchParams.set('event', ev);
+      const box = el('generatedLink');
+      box.style.display = 'block';
+      box.textContent = 'Guest Link Ready: ' + u.toString();
+      window.location.href = u.toString();
+    }
+
+    async function init() {
+      if (customEventName) el('eventName').textContent = customEventName;
+      if (folderId) {
+        const driveBtn = el('driveBtn');
+        driveBtn.href = 'https://drive.google.com/drive/folders/' + encodeURIComponent(folderId);
+        driveBtn.style.display = 'inline-flex';
+      }
+
+      if (!folderId || !bridgeUrl) {
+        el('setupCard').style.display = 'block';
+        if (folderId) el('setupFolder').value = folderId;
+        if (bridgeUrl) el('setupBridge').value = bridgeUrl;
+        if (customEventName) el('setupEvent').value = customEventName;
+        el('searchCard').style.display = 'none';
+        el('photoCount').textContent = 'Setup Needed';
+        return;
+      }
+
+      loadFaceCache();
+      await loadEventPhotos(false);
+    }
+
+    async function loadEventPhotos(forceRender = false) {
+      if (!folderId || !bridgeUrl) return;
+      try {
+        const sep = bridgeUrl.includes('?') ? '&' : '?';
+        const res = await fetch(bridgeUrl + sep + 'action=list&folder=' + encodeURIComponent(folderId), { cache: 'no-store' });
+        const data = await res.json();
+        if (!data.ok) {
+          throw new Error(data.error || 'Could not read that Drive folder. Make sure sharing is set to "Anyone with the link can view".');
+        }
+        eventPhotos = data.photos || [];
+        if (!customEventName && data.eventName) {
+          el('eventName').textContent = data.eventName;
+        }
+        el('photoCount').textContent = eventPhotos.length + (eventPhotos.length === 1 ? ' photo' : ' photos');
+        if (data.folderUrl) {
+          el('driveBtn').href = data.folderUrl;
+          el('driveBtn').style.display = 'inline-flex';
+        }
+        if (forceRender || showAll) renderAllPhotos();
+      } catch (err) {
+        el('photoCount').textContent = 'Offline / Error';
+        setStatus('Could not load event folder', err.message || 'Check folder sharing permission.', null, true);
+      }
+    }
+
+    function setStatus(title, sub = '', pct = null, isError = false) {
+      el('statusBox').classList.add('show');
+      el('statusBox').classList.toggle('error', isError);
+      el('statusText').textContent = title;
+      el('statusSub').textContent = sub;
+      if (pct !== null) {
+        el('progressWrap').style.display = 'block';
+        el('progressFill').style.width = Math.max(0, Math.min(100, pct)) + '%';
+      } else {
+        el('progressWrap').style.display = 'none';
+      }
+    }
+
+    async function openSelfieCamera() {
+      // On HTTPS (GitHub Pages), use live front-camera viewfinder; fall back to native capture input cleanly.
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        el('selfieInput').click();
+        return;
+      }
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } },
+          audio: false
+        });
+        el('camVideo').srcObject = camStream;
+        el('camWrap').classList.add('open');
+      } catch (e) {
+        el('selfieInput').click();
+      }
+    }
+
+    function closeCamera() {
+      if (camStream) {
+        camStream.getTracks().forEach((t) => t.stop());
+        camStream = null;
+      }
+      el('camWrap').classList.remove('open');
+    }
+
+    function snapFromCamera() {
+      const video = el('camVideo');
+      if (!video.videoWidth) return;
+      const maxSide = 800;
+      const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      closeCamera();
+      processSelfieCanvas(canvas);
+    }
+
+    async function ensureModels() {
+      if (modelsLoaded) return;
+      if (typeof faceapi === 'undefined') {
+        throw new Error('Face AI library failed to load. Please refresh and try again.');
+      }
+      setStatus('Loading face-matching AI…', 'First visit downloads ~6.5 MB (cached after).', 15);
+      await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+      setStatus('Loading face-matching AI…', 'Preparing landmark detector…', 45);
+      await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
+      setStatus('Loading face-matching AI…', 'Preparing face recognition…', 75);
+      await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+      modelsLoaded = true;
+    }
+
+    function loadCanvasFromFile(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const maxSide = 800;
+          const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image.')); };
+        img.src = url;
+      });
+    }
+
+    async function loadCorsSafeThumb(photo) {
+      // Fast path: try Google CDN thumbnail directly with CORS.
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.crossOrigin = 'anonymous';
+          i.onload = () => resolve(i);
+          i.onerror = () => reject(new Error('CDN CORS blocked'));
+          i.src = photo.thumbProxy || ('https://lh3.googleusercontent.com/d/' + encodeURIComponent(photo.id) + '=w560');
+        });
+        // Verify canvas is not tainted before returning.
+        const c = document.createElement('canvas');
+        c.width = 4; c.height = 4;
+        c.getContext('2d').drawImage(img, 0, 0, 4, 4);
+        c.toDataURL();
+        return img;
+      } catch (e) {
+        // Fallback: pull base64 thumbnail through the free Apps Script bridge (zero CORS issues).
+        const sep = bridgeUrl.includes('?') ? '&' : '?';
+        const res = await fetch(bridgeUrl + sep + 'action=thumb&folder=' + encodeURIComponent(folderId) + '&id=' + encodeURIComponent(photo.id));
+        const data = await res.json();
+        if (!data.ok || !data.dataUrl) throw new Error('Thumb unavailable');
+        return await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = () => reject(new Error('Thumb decode failed'));
+          i.src = data.dataUrl;
+        });
+      }
+    }
+
+    async function handleSelfieFile(file) {
+      if (!file || isBusy) return;
+      const canvas = await loadCanvasFromFile(file);
+      await processSelfieCanvas(canvas);
+    }
+
+    async function processSelfieCanvas(canvas) {
+      if (isBusy) return;
+      isBusy = true;
+      try {
+        await loadEventPhotos(false);
+        el('selfiePreview').src = canvas.toDataURL('image/jpeg', 0.85);
+        el('selfiePreview').style.display = 'block';
+        el('clearBtn').style.display = 'inline-flex';
+
+        await ensureModels();
+
+        setStatus('Detecting your face…', 'Everything stays privately on your phone.', 85);
+        let dets = await faceapi
+          .detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+          .withFaceLandmarks(true)
+          .withFaceDescriptors();
+
+        if (!dets.length) {
+          dets = await faceapi
+            .detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.25 }))
+            .withFaceLandmarks(true)
+            .withFaceDescriptors();
+        }
+
+        if (!dets.length) {
+          selfieDescriptor = null;
+          el('sliderRow').classList.remove('show');
+          el('matchesSection').style.display = 'none';
+          setStatus('No clear face detected', 'Face the light directly, remove sunglasses, and try again.', null, true);
+          return;
+        }
+
+        dets.sort((a, b) => (b.detection.box.width * b.detection.box.height) - (a.detection.box.width * a.detection.box.height));
+        selfieDescriptor = dets[0].descriptor;
+        const note = dets.length > 1 ? ' (used the largest face)' : '';
+        await indexMissingAndMatch(note);
+      } catch (err) {
+        selfieDescriptor = null;
+        setStatus('Face search unavailable right now', err.message || 'Please browse all event photos below.', null, true);
+        showAll = true;
+        renderAllPhotos();
+      } finally {
+        isBusy = false;
+      }
+    }
+
+    async function rescanSelfie() {
+      if (!selfieDescriptor || isBusy) return;
+      isBusy = true;
+      try {
+        await loadEventPhotos(false);
+        await indexMissingAndMatch('');
+      } finally {
+        isBusy = false;
+      }
+    }
+
+    async function indexMissingAndMatch(note) {
+      if (!eventPhotos.length) {
+        el('matchesSection').style.display = 'block';
+        el('matchesTitle').textContent = 'No photos in this folder yet';
+        el('matchesGrid').innerHTML = '<div class="empty-msg">Waiting for the photographer to upload the first shot…</div>';
+        setStatus('Ready — waiting for photos' + note, 'Tap "Scan New Shots" once uploads appear.');
+        return;
+      }
+
+      const missing = eventPhotos.filter((p) => !faceMap[p.id]);
+      if (missing.length > 0) {
+        for (let i = 0; i < missing.length; i++) {
+          const p = missing[i];
+          const pct = Math.round(((i + 1) / missing.length) * 100);
+          setStatus('Scanning event photos (' + (i + 1) + '/' + missing.length + ')…', 'Caching locally so future searches are instant.', pct);
+          try {
+            const img = await loadCorsSafeThumb(p);
+            const dets = await faceapi
+              .detectAllFaces(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }))
+              .withFaceLandmarks(true)
+              .withFaceDescriptors();
+            faceMap[p.id] = dets.map((d) => d.descriptor);
+          } catch (e) {
+            faceMap[p.id] = [];
+          }
+        }
+        saveFaceCache();
+      }
+
+      el('sliderRow').classList.add('show');
+      updateMatches(note, missing.length === 0);
+    }
+
+    function euclidean(a, b) {
+      let sum = 0;
+      for (let i = 0; i < a.length; i++) {
+        const d = a[i] - b[i];
+        sum += d * d;
+      }
+      return Math.sqrt(sum);
+    }
+
+    function updateMatches(note = '', wasInstant = false) {
+      if (!selfieDescriptor) return;
+      const threshold = parseFloat(el('thresholdSlider').value);
+      el('thresholdVal').textContent = threshold.toFixed(2);
+
+      const matches = [];
+      for (const p of eventPhotos) {
+        const descs = faceMap[p.id] || [];
+        let best = 99;
+        for (const d of descs) {
+          const dist = euclidean(selfieDescriptor, d);
+          if (dist < best) best = dist;
+        }
+        if (best <= threshold) {
+          const scorePct = Math.max(50, Math.min(99, Math.round((1 - best / 1.15) * 100)));
+          matches.push({ ...p, distance: best, scorePct });
+        }
+      }
+      matches.sort((a, b) => a.distance - b.distance);
+
+      el('matchesSection').style.display = 'block';
+      el('matchesTitle').textContent = 'Your Matched Photos (' + matches.length + ')';
+      renderGrid(el('matchesGrid'), matches, true);
+
+      const modeText = wasInstant ? 'Instant match from cache' : ('Checked ' + eventPhotos.length + ' photos');
+      setStatus(
+        matches.length ? ('Found ' + matches.length + ' photo' + (matches.length === 1 ? '' : 's') + ' of you!') : 'No close matches yet',
+        matches.length ? (modeText + note + '. Use slider to tighten or widen.') : 'Try sliding toward "Broad" or browse all photos below.'
+      );
+    }
+
+    function renderAllPhotos() {
+      el('allSection').style.display = showAll ? 'block' : 'none';
+      el('allBtn').textContent = showAll ? 'Hide All Event Photos' : 'Browse All Event Photos';
+      if (!showAll) return;
+      el('allTitle').textContent = 'All Event Photos (' + eventPhotos.length + ')';
+      renderGrid(el('allGrid'), eventPhotos, false);
+    }
+
+    function toggleAllPhotos() {
+      showAll = !showAll;
+      if (showAll) loadEventPhotos(true);
+      else renderAllPhotos();
+    }
+
+    function renderGrid(container, list, showMatchBadge) {
+      container.innerHTML = '';
+      if (!list.length) {
+        container.innerHTML = '<div class="empty-msg">No photos found here yet.</div>';
+        return;
+      }
+      list.forEach((p, idx) => {
+        const card = document.createElement('div');
+        card.className = 'photo-card';
+        const wrap = document.createElement('div');
+        wrap.className = 'photo-img-wrap';
+        wrap.onclick = () => openLb(list, idx);
+
+        const img = document.createElement('img');
+        img.src = p.thumbProxy || ('https://lh3.googleusercontent.com/d/' + encodeURIComponent(p.id) + '=w560');
+        img.loading = 'lazy';
+        img.alt = p.name;
+        wrap.appendChild(img);
+
+        if (showMatchBadge && p.scorePct) {
+          const pill = document.createElement('div');
+          pill.className = 'match-pill';
+          pill.textContent = p.scorePct + '% match';
+          wrap.appendChild(pill);
+        }
+
+        const foot = document.createElement('div');
+        foot.className = 'photo-foot';
+        const name = document.createElement('div');
+        name.className = 'photo-name';
+        name.textContent = p.name;
+        const dl = document.createElement('a');
+        dl.className = 'dl-btn';
+        dl.href = p.downloadUrl || ('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(p.id));
+        dl.target = '_blank';
+        dl.rel = 'noopener';
+        dl.textContent = 'Save';
+        foot.appendChild(name);
+        foot.appendChild(dl);
+
+        card.appendChild(wrap);
+        card.appendChild(foot);
+        container.appendChild(card);
+      });
+    }
+
+    function clearSelfie() {
+      selfieDescriptor = null;
+      closeCamera();
+      el('selfiePreview').style.display = 'none';
+      el('clearBtn').style.display = 'none';
+      el('statusBox').classList.remove('show');
+      el('sliderRow').classList.remove('show');
+      el('matchesSection').style.display = 'none';
+      el('selfieInput').value = '';
+      el('uploadInput').value = '';
+    }
+
+    function openLb(list, idx) {
+      activeList = list;
+      lbIndex = idx;
+      showLbItem();
+      el('lightbox').classList.add('open');
+    }
+
+    function showLbItem() {
+      const p = activeList[lbIndex];
+      if (!p) return;
+      el('lbImg').src = 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(p.id) + '=w1400';
+      el('lbDownload').href = p.downloadUrl || ('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(p.id));
+    }
+
+    function stepLb(dir) {
+      if (!activeList.length) return;
+      lbIndex = (lbIndex + dir + activeList.length) % activeList.length;
+      showLbItem();
+    }
+
+    function closeLb() {
+      el('lightbox').classList.remove('open');
+    }
+
+    el('selfieInput').addEventListener('change', (e) => handleSelfieFile(e.target.files?.[0]));
+    el('uploadInput').addEventListener('change', (e) => handleSelfieFile(e.target.files?.[0]));
+
+    init();
+  </script>
+</body>
+</html>
