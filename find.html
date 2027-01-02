@@ -342,21 +342,24 @@
 
       <div id="statusBox" class="status-box">
         <div class="selfie-row">
-          <img id="selfiePreview" class="selfie-thumb" alt="Your selfie" style="display:none" />
+          <div id="selfieThumbs" style="display:flex;gap:6px;flex-shrink:0;"></div>
           <div style="flex:1; min-width:0;">
             <div id="statusText" class="status-text">Ready</div>
             <div id="statusSub" class="status-sub"></div>
           </div>
-          <button id="clearBtn" class="btn btn-sm" style="display:none" onclick="clearSelfie()">Clear</button>
+          <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0;">
+            <button id="addAngleBtn" class="btn btn-sm" style="display:none;border-color:#e53935;" onclick="openSelfieCamera()">+ Angle</button>
+            <button id="clearBtn" class="btn btn-sm" style="display:none" onclick="clearSelfie()">Clear</button>
+          </div>
         </div>
         <div class="bar" id="progressWrap" style="display:none"><div id="progressFill"></div></div>
       </div>
 
       <div id="sliderRow" class="slider-row">
         <span>Strict</span>
-        <input id="thresholdSlider" type="range" min="0.46" max="0.66" step="0.02" value="0.58" oninput="updateMatches()" />
+        <input id="thresholdSlider" type="range" min="0.42" max="0.66" step="0.02" value="0.56" oninput="updateMatches()" />
         <span>Broad</span>
-        <span id="thresholdVal" style="min-width:34px;text-align:right;">0.58</span>
+        <span id="thresholdVal" style="min-width:34px;text-align:right;">0.56</span>
       </div>
 
       <p class="privacy">Private by design: your selfie is analyzed strictly in your phone's browser and is never uploaded or stored anywhere.</p>
@@ -421,7 +424,8 @@
     let modelsLoaded = false;
     let eventPhotos = [];
     let faceMap = {}; // photoId -> Array<Float32Array>
-    let selfieDescriptor = null;
+    // Up to 3 reference angles; each angle stores BOTH original + mirrored 128-D descriptors!
+    let referenceProfiles = []; // Array<{ dataUrl, descriptors: Float32Array[] }>
     let activeList = [];
     let lbIndex = 0;
     let showAll = false;
@@ -438,7 +442,7 @@
     }
 
     function cacheKey() {
-      return 'chobisync_faces_v1_' + folderId;
+      return 'chobisync_faces_v2_' + folderId;
     }
 
     function loadFaceCache() {
@@ -508,25 +512,81 @@
       if (!folderId || !bridgeUrl) return;
       try {
         const sep = bridgeUrl.includes('?') ? '&' : '?';
-        const res = await fetch(bridgeUrl + sep + 'action=list&folder=' + encodeURIComponent(folderId), { cache: 'no-store' });
-        const data = await res.json();
-        if (!data.ok) {
-          throw new Error(data.error || 'Could not read that Drive folder. Make sure sharing is set to "Anyone with the link can view".');
-        }
-        eventPhotos = data.photos || [];
-        if (!customEventName && data.eventName) {
-          el('eventName').textContent = data.eventName;
+        const loaded = [];
+        const seen = new Set();
+        let nextToken = null;
+        let folderUrl = '';
+        let detectedEventName = '';
+        let pageGuard = 0;
+
+        // Loop through ALL Drive continuation pages so 500, 1,000+ photos are ALL included.
+        do {
+          let reqUrl = bridgeUrl + sep + 'action=list&folder=' + encodeURIComponent(folderId);
+          if (nextToken) reqUrl += '&token=' + encodeURIComponent(nextToken);
+          const res = await fetch(reqUrl, { cache: 'no-store' });
+          const data = await res.json();
+          if (!data.ok) {
+            throw new Error(data.error || 'Could not read that Drive folder. Make sure sharing is set to "Anyone with the link can view".');
+          }
+          if (data.folderUrl) folderUrl = data.folderUrl;
+          if (data.eventName) detectedEventName = data.eventName;
+          for (const p of (data.photos || [])) {
+            if (!seen.has(p.id)) {
+              seen.add(p.id);
+              loaded.push(p);
+            }
+          }
+          nextToken = data.nextToken || null;
+          el('photoCount').textContent = nextToken
+            ? ('Loading ' + loaded.length + '+ photos…')
+            : (loaded.length + (loaded.length === 1 ? ' photo' : ' photos'));
+          pageGuard++;
+        } while (nextToken && pageGuard < 25);
+
+        loaded.sort((a, b) => (b.created || 0) - (a.created || 0));
+        eventPhotos = loaded;
+
+        if (!customEventName && detectedEventName) {
+          el('eventName').textContent = detectedEventName;
         }
         el('photoCount').textContent = eventPhotos.length + (eventPhotos.length === 1 ? ' photo' : ' photos');
-        if (data.folderUrl) {
-          el('driveBtn').href = data.folderUrl;
+        if (folderUrl) {
+          el('driveBtn').href = folderUrl;
           el('driveBtn').style.display = 'inline-flex';
         }
+
+        // Pull shared cloud face index (_chobisync_faces.json) if bridge supports it.
+        try {
+          const fRes = await fetch(bridgeUrl + sep + 'action=faces&folder=' + encodeURIComponent(folderId), { cache: 'no-store' });
+          const fData = await fRes.json();
+          if (fData && fData.ok && fData.faces) {
+            Object.keys(fData.faces).forEach((id) => {
+              if (!faceMap[id]) {
+                faceMap[id] = (fData.faces[id] || []).map((a) => new Float32Array(a));
+              }
+            });
+            saveFaceCache();
+          }
+        } catch (e) {}
+
         if (forceRender || showAll) renderAllPhotos();
       } catch (err) {
         el('photoCount').textContent = 'Offline / Error';
         setStatus('Could not load event folder', err.message || 'Check folder sharing permission.', null, true);
       }
+    }
+
+    async function pushFaceBatchToCloud(batchEntries) {
+      const ids = Object.keys(batchEntries);
+      if (!ids.length || !bridgeUrl || !folderId) return;
+      try {
+        // Use text/plain to avoid CORS preflight OPTIONS on Google Apps Script Web App.
+        await fetch(bridgeUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ folder: folderId, entries: batchEntries })
+        });
+      } catch (e) {}
     }
 
     function setStatus(title, sub = '', pct = null, isError = false) {
@@ -589,13 +649,97 @@
       if (typeof faceapi === 'undefined') {
         throw new Error('Face AI library failed to load. Please refresh and try again.');
       }
-      setStatus('Loading face-matching AI…', 'First visit downloads ~6.5 MB (cached after).', 15);
-      await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
-      setStatus('Loading face-matching AI…', 'Preparing landmark detector…', 45);
-      await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL);
-      setStatus('Loading face-matching AI…', 'Preparing face recognition…', 75);
+      setStatus('Loading high-accuracy face AI…', 'First visit downloads ~11 MB (cached after).', 15);
+      await faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL);
+      setStatus('Loading high-accuracy face AI…', 'Preparing 68-point face alignment…', 50);
+      await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+      setStatus('Loading high-accuracy face AI…', 'Preparing face recognition…', 80);
       await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
       modelsLoaded = true;
+    }
+
+    function mirrorCanvas(src) {
+      const c = document.createElement('canvas');
+      c.width = src.width;
+      c.height = src.height;
+      const ctx = c.getContext('2d');
+      ctx.translate(c.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(src, 0, 0);
+      return c;
+    }
+
+    function padCanvas(src, padRatio = 0.22) {
+      const px = Math.round(src.width * padRatio);
+      const py = Math.round(src.height * padRatio);
+      const c = document.createElement('canvas');
+      c.width = src.width + px * 2;
+      c.height = src.height + py * 2;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#18181c';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(src, px, py);
+      return c;
+    }
+
+    async function detectBestFaceWithMirror(canvas) {
+      const pickLargest = (dets) => {
+        if (!dets || !dets.length) return null;
+        dets.sort((a, b) => (b.detection.box.width * b.detection.box.height) - (a.detection.box.width * a.detection.box.height));
+        return dets[0];
+      };
+
+      // Pass 1: standard SSD MobileNet v1 + full 68-pt landmarks.
+      let best = pickLargest(
+        await faceapi
+          .detectAllFaces(canvas, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.35 }))
+          .withFaceLandmarks()
+          .withFaceDescriptors()
+      );
+      let multiCount = best ? 1 : 0;
+
+      // Pass 2: tight close-up or angled selfie -> add padding border & lower confidence threshold.
+      if (!best) {
+        const padded = padCanvas(canvas, 0.22);
+        best = pickLargest(
+          await faceapi
+            .detectAllFaces(padded, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.2 }))
+            .withFaceLandmarks()
+            .withFaceDescriptors()
+        );
+      }
+
+      if (!best) return null;
+
+      const descriptors = [best.descriptor];
+      // Clever angle-boost: also compute descriptor on horizontally mirrored selfie (helps 3/4 left vs right profiles!).
+      try {
+        const flipped = mirrorCanvas(canvas);
+        const fDets = await faceapi
+          .detectAllFaces(flipped, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.22 }))
+          .withFaceLandmarks()
+          .withFaceDescriptors();
+        const fBest = pickLargest(fDets);
+        if (fBest) descriptors.push(fBest.descriptor);
+      } catch (e) {}
+
+      return { descriptors, multiCount };
+    }
+
+    function renderSelfieThumbs() {
+      const box = el('selfieThumbs');
+      box.innerHTML = '';
+      referenceProfiles.forEach((p, idx) => {
+        const img = document.createElement('img');
+        img.src = p.dataUrl;
+        img.className = 'selfie-thumb';
+        img.style.width = referenceProfiles.length > 1 ? '44px' : '56px';
+        img.style.height = referenceProfiles.length > 1 ? '44px' : '56px';
+        img.alt = 'Angle ' + (idx + 1);
+        box.appendChild(img);
+      });
+      el('addAngleBtn').style.display = (referenceProfiles.length >= 1 && referenceProfiles.length < 3) ? 'inline-flex' : 'none';
+      el('clearBtn').style.display = referenceProfiles.length >= 1 ? 'inline-flex' : 'none';
     }
 
     function loadCanvasFromFile(file) {
@@ -659,40 +803,33 @@
       isBusy = true;
       try {
         await loadEventPhotos(false);
-        el('selfiePreview').src = canvas.toDataURL('image/jpeg', 0.85);
-        el('selfiePreview').style.display = 'block';
-        el('clearBtn').style.display = 'inline-flex';
-
         await ensureModels();
 
-        setStatus('Detecting your face…', 'Everything stays privately on your phone.', 85);
-        let dets = await faceapi
-          .detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
-          .withFaceLandmarks(true)
-          .withFaceDescriptors();
+        setStatus('Analyzing face angles…', 'Checking original + mirrored orientation privately on your phone.', 85);
+        const result = await detectBestFaceWithMirror(canvas);
 
-        if (!dets.length) {
-          dets = await faceapi
-            .detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.25 }))
-            .withFaceLandmarks(true)
-            .withFaceDescriptors();
-        }
-
-        if (!dets.length) {
-          selfieDescriptor = null;
-          el('sliderRow').classList.remove('show');
-          el('matchesSection').style.display = 'none';
-          setStatus('No clear face detected', 'Face the light directly, remove sunglasses, and try again.', null, true);
+        if (!result) {
+          if (!referenceProfiles.length) {
+            el('sliderRow').classList.remove('show');
+            el('matchesSection').style.display = 'none';
+          }
+          setStatus('No clear face detected', 'Face the light slightly closer or try uploading a clearer angle.', null, true);
           return;
         }
 
-        dets.sort((a, b) => (b.detection.box.width * b.detection.box.height) - (a.detection.box.width * a.detection.box.height));
-        selfieDescriptor = dets[0].descriptor;
-        const note = dets.length > 1 ? ' (used the largest face)' : '';
-        await indexMissingAndMatch(note);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        if (referenceProfiles.length >= 3) referenceProfiles.shift();
+        referenceProfiles.push({ dataUrl, descriptors: result.descriptors });
+        renderSelfieThumbs();
+
+        const angleNote = referenceProfiles.length > 1
+          ? (' • matching ' + referenceProfiles.length + ' angles')
+          : ' • tap "+ Angle" to add side profile';
+        await indexMissingAndMatch(angleNote);
       } catch (err) {
-        selfieDescriptor = null;
-        setStatus('Face search unavailable right now', err.message || 'Please browse all event photos below.', null, true);
+        if (!referenceProfiles.length) {
+          setStatus('Face search unavailable right now', err.message || 'Please browse all event photos below.', null, true);
+        }
         showAll = true;
         renderAllPhotos();
       } finally {
@@ -701,7 +838,7 @@
     }
 
     async function rescanSelfie() {
-      if (!selfieDescriptor || isBusy) return;
+      if (!referenceProfiles.length || isBusy) return;
       isBusy = true;
       try {
         await loadEventPhotos(false);
@@ -722,20 +859,33 @@
 
       const missing = eventPhotos.filter((p) => !faceMap[p.id]);
       if (missing.length > 0) {
+        let pendingCloudBatch = {};
+        let pendingCount = 0;
         for (let i = 0; i < missing.length; i++) {
           const p = missing[i];
           const pct = Math.round(((i + 1) / missing.length) * 100);
-          setStatus('Scanning event photos (' + (i + 1) + '/' + missing.length + ')…', 'Caching locally so future searches are instant.', pct);
+          setStatus('Scanning event photos (' + (i + 1) + '/' + missing.length + ')…', 'Saving shared face index so everyone after matches in < 1s.', pct);
           try {
             const img = await loadCorsSafeThumb(p);
             const dets = await faceapi
-              .detectAllFaces(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 }))
-              .withFaceLandmarks(true)
+              .detectAllFaces(img, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 }))
+              .withFaceLandmarks()
               .withFaceDescriptors();
-            faceMap[p.id] = dets.map((d) => d.descriptor);
+            const descs = dets.map((d) => d.descriptor);
+            faceMap[p.id] = descs;
+            pendingCloudBatch[p.id] = descs.map((f) => Array.from(f).map((n) => Math.round(n * 10000) / 10000));
+            pendingCount++;
+            if (pendingCount >= 15) {
+              pushFaceBatchToCloud(pendingCloudBatch);
+              pendingCloudBatch = {};
+              pendingCount = 0;
+            }
           } catch (e) {
             faceMap[p.id] = [];
           }
+        }
+        if (pendingCount > 0) {
+          pushFaceBatchToCloud(pendingCloudBatch);
         }
         saveFaceCache();
       }
@@ -754,20 +904,28 @@
     }
 
     function updateMatches(note = '', wasInstant = false) {
-      if (!selfieDescriptor) return;
+      if (!referenceProfiles.length) return;
       const threshold = parseFloat(el('thresholdSlider').value);
       el('thresholdVal').textContent = threshold.toFixed(2);
+
+      // Compare every face in each event photo against ALL uploaded selfie angles (+ mirrored vectors).
+      const allRefDescriptors = [];
+      referenceProfiles.forEach((rp) => {
+        (rp.descriptors || []).forEach((d) => allRefDescriptors.push(d));
+      });
 
       const matches = [];
       for (const p of eventPhotos) {
         const descs = faceMap[p.id] || [];
         let best = 99;
         for (const d of descs) {
-          const dist = euclidean(selfieDescriptor, d);
-          if (dist < best) best = dist;
+          for (const ref of allRefDescriptors) {
+            const dist = euclidean(ref, d);
+            if (dist < best) best = dist;
+          }
         }
         if (best <= threshold) {
-          const scorePct = Math.max(50, Math.min(99, Math.round((1 - best / 1.15) * 100)));
+          const scorePct = Math.max(50, Math.min(99, Math.round((1 - best / 1.1) * 100)));
           matches.push({ ...p, distance: best, scorePct });
         }
       }
@@ -780,7 +938,7 @@
       const modeText = wasInstant ? 'Instant match from cache' : ('Checked ' + eventPhotos.length + ' photos');
       setStatus(
         matches.length ? ('Found ' + matches.length + ' photo' + (matches.length === 1 ? '' : 's') + ' of you!') : 'No close matches yet',
-        matches.length ? (modeText + note + '. Use slider to tighten or widen.') : 'Try sliding toward "Broad" or browse all photos below.'
+        matches.length ? (modeText + note + '. Adjust slider to tighten or widen.') : 'Try tapping "+ Angle" or sliding toward "Broad".'
       );
     }
 
@@ -845,10 +1003,9 @@
     }
 
     function clearSelfie() {
-      selfieDescriptor = null;
+      referenceProfiles = [];
       closeCamera();
-      el('selfiePreview').style.display = 'none';
-      el('clearBtn').style.display = 'none';
+      renderSelfieThumbs();
       el('statusBox').classList.remove('show');
       el('sliderRow').classList.remove('show');
       el('matchesSection').style.display = 'none';
